@@ -7,7 +7,7 @@ const PASTA_RELATORIOS_ID = "1OYL-IoAzit_P4QIRiHHBvIPJwBGN2CLb";
 const MODELO_RELATORIO_ID = "1AQnj1KSeGUiUxYWwRdOKz4KJ1SxIyo6xaQQuU_b9oLQ";
 
 /** @const {string} ID da planilha principal que contém todas as abas das casas. */
-const PLANILHA_CONTAS_ID = "1YoIlsG_GILpZCiRR-aIy0wHRHCtOvyC5JG6CRAx8KJE";
+const PLANILHA_CONTAS_ID = "1YoIlsG_GILpZCiRR-1Bbs-yNcBGoEk1woLAt67frMW5G_wlHL3tpP470293h8";
 
 /** @const {number} O índice da coluna onde o dia '1' de Janeiro começa (Coluna A=0, B=1...). */
 const INDICE_COLUNA_INICIAL = 21; // Ajustado para Coluna V
