@@ -1,0 +1,605 @@
+<script>
+  // =============================================================================================================
+  //  VARIÁVEIS GLOBAIS
+  //  Declara estas variáveis aqui fora, no "corredor principal", para que todas as funções 
+  //  do script possam "enxergá-las" e usá-las, resolvendo o problema do "carregamento infinito".
+  // =============================================================================================================
+  let carregaPag; // A "chave" para controlar o modal de "Carregando..."
+  const unidadesGlobal = []; // O "baú" que armazena os dados vindos da planilha
+  let sortOrder = [true, true, true, true, true, true, true, true, true, true]; // O "caderno" que controla a ordenação da tabela
+
+  // =============================================================================================================
+  // Ponto de entrada principal da interface do usuário
+  // A função 'window.onload' age como um ponto de partida de toda a interatividade da página.
+  // Ela garante que todo o conteúdo HTML seja completamente carregado antes que o JavaScript tente 
+  // adicionar funcionalidades, evitando erros de "timing" e botões que não funcionam.
+  // =============================================================================================================
+
+  window.onload = function() {
+
+    carregaPag = new bootstrap.Modal(document.getElementById('loadingModal'));
+    carregaPag.show(); 
+
+    setTimeout(() => {
+      const backdrop = document.querySelector('.modal-backdrop');
+      if (backdrop) {
+        backdrop.style.backgroundColor = 'white';
+        backdrop.style.opacity = '1';
+      }
+    }, 10);
+
+   google.script.run.withSuccessHandler(function(unidades) {
+      if (unidades == -1) {
+      alert("Ocorreu um erro ao tentar carregar os dados. Tente novamente mais tarde.");
+        if (carregaPag) carregaPag.hide(); } 
+      else {
+        unidadesGlobal[0] = JSON.parse(unidades);
+        unidadesGlobal[1] = JSON.parse(unidades);
+        preencherTabela(JSON.parse(unidades), 1);
+      }
+         
+    }).myFunction();
+
+ 
+    document.getElementById("pesquisa").addEventListener('keyup', function() { filtra(0) });
+    document.getElementById("vagas").addEventListener('change', function() { filtra(1) });
+    document.getElementById("listaConsolidar").addEventListener('change', function() { filtra(1) });
+    document.getElementById("listaConsolidar").addEventListener('click', function() { document.getElementById("pesquisa").value = "" });
+
+ 
+    document.getElementById("btnRelatorio").addEventListener("click", function() {
+      document.getElementById("modalRelatorio").style.display = "block";
+    });
+    document.getElementById("btnFecharRelatorio").addEventListener("click", function() {
+      document.getElementById("modalRelatorio").style.display = "none";
+    });
+    document.getElementById("submitButton1").addEventListener("click", executaRelatorio, false);
+
+
+    document.addEventListener('click', function(event) {
+      const modal = document.getElementById('modalRelatorio');
+      const modalContent = modal.querySelector('div');
+      if (modal && modal.style.display === "block" && modalContent && !modalContent.contains(event.target) && event.target !== document.getElementById("btnRelatorio")) {
+        modal.style.display = "none";
+      }
+    });
+
+    // --- Parte 4: Dá vida ao Popover de Informações ---
+    const btnPopover = document.querySelector('#infoPopover');
+    if (btnPopover) {
+      const popover = new bootstrap.Popover(btnPopover, {
+        trigger: 'click',
+        content: `<div class="text-center"><strong>P</strong> - PRESENTE;
+        <br><strong>R</strong> - RESERVA DE VAGA;<br>
+        <strong>SA</strong> - SAÍDA AUTORIZADA;<br>
+        <strong>SD</strong> - SAÍDA DESAUTORIZADA;<br>
+        <strong>SI</strong> - SEM INFORMAÇÃO;<br>
+        <strong>OR</strong> - OUTROS REGISTROS;<br>
+        </div>`,
+        html: true
+      });
+      btnPopover.addEventListener('click', function(event) {
+        event.stopPropagation();
+        popover.toggle();
+      });
+      document.addEventListener('click', function(event) {
+        if (!btnPopover.contains(event.target)) {
+          popover.hide();
+        }
+      });
+    }
+
+    const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
+    tooltipTriggerList.forEach(el => new bootstrap.Tooltip(el));
+    
+  }; 
+
+  function conectarFiltros(){
+    const nomesFiltros = ["reg", "group", "sexo", "espec", "tecnico"];
+    nomesFiltros.forEach(nome => {
+      document.getElementsByName(nome).forEach(check => {
+        check.addEventListener('change', function() { filtra(1) });
+      });
+    });
+  }
+
+  /**
+  * @summary Executa a geração do relatório no back-end e atualiza a interface do usuário.
+  */
+  function executaRelatorio() {
+    const a = document.getElementById("mes").value;
+    const b = document.getElementById("periodo").value;
+    const statusDiv = document.getElementById("status");
+    const botao = document.getElementById("submitButton1");
+
+ 
+    statusDiv.innerHTML = `<div style="display: flex; align-items: center; justify-content: center; padding: 10px;"><div class="loader"></div><span>Gerando relatório, isso pode levar alguns segundos...</span></div>`;
+    botao.disabled = true;
+
+    google.script.run
+      .withSuccessHandler(function(url) {
+        if (url && url.startsWith("http")) {
+          statusDiv.innerHTML = `<a href="${url}" target="_blank">Clique aqui para baixar seu relatório.</a>`;
+        } else {
+            statusDiv.innerHTML = `Erro: ${url}`;
+          }
+          botao.disabled = false;
+      })
+      .withFailureHandler(function(erro) {
+        statusDiv.innerHTML = `Erro de comunicação: ${erro.message}`;
+        botao.disabled = false;
+      })
+      .relata(a, b);
+  }
+
+  function preencherTabela(unidades, met) {
+    document.querySelector("#tbodyListada").innerHTML = "";
+    let consolidado = {};
+
+    Object.keys(unidades).forEach(unidade => {
+      var vagaLivreClasse = "";
+  
+      if (unidades[unidade]["chamada"]["VAGASL"] > 0) {
+        vagaLivreClasse = "fs-5 mb-2 bg-success fw-bolder text-white";
+      } else if (unidades[unidade]["chamada"]["VAGASL"] < 0) {
+        vagaLivreClasse = "fs-5 mb-2 bg-danger fw-bolder text-white";
+      }
+
+  
+      let sexo = unidades[unidade]["outras"][6];
+      let iconeSexo = "";
+      if (sexo === "Masculino") {
+        iconeSexo = ' <i class="bi bi-gender-male fs-6 rounded bg-info text-black"></i>';
+      } else if (sexo === "Feminino") {
+        iconeSexo = ' <i class="bi bi-gender-female fs-6 rounded bg-warning text-black"></i>';
+      } else if (sexo === "Misto") {
+         iconeSexo = ' <i class="bi bi-gender-male fs-6 rounded bg-info text-black"></i><i class="bi bi-gender-female fs-6 rounded bg-warning text-black"></i>';
+        }
+        
+      let iconeAlerta = "";
+      if (unidades[unidade]["temAlerta"]){
+          iconeAlerta = `<i class="bi bi-exclamation-circle-fill text-danger" title="Crianças fora de casa"></i>`;
+      }
+
+      let exibeUnidade = `<tr>
+        <th scope="row"> ${unidades[unidade]["outras"][5]} </th>
+        <td>
+          <a
+          href="javascript:void(0)"
+          name="detalhes" id="${unidade}" 
+          style="cursor:pointer;"
+          class="link-dark link-offset-2 link-underline-opacity-25 link-underline-opacity-100-hover p-0 m-0">
+            ${iconeAlerta} ${unidade} ${iconeSexo}
+          </a>
+        </td>
+        <td>${unidades[unidade]["outras"][15]}</td>
+        <td class="pt-3">${unidades[unidade]["chamada"]["P"].length + unidades[unidade]["chamada"]["RMD"].length}</td>
+        <td class="pt-3">${unidades[unidade]["chamada"]["R"].length}</td>
+        <td class="pt-3">${unidades[unidade]["chamada"]["SA"].length + unidades[unidade]["chamada"]["CIA"].length + unidades[unidade]["chamada"]["CERS"].length + unidades[unidade]["chamada"]["UATI"].length + unidades[unidade]["chamada"]["ACA"].length + unidades[unidade]["chamada"]["INTER"].length + unidades[unidade]["chamada"]["SEMI"].length + unidades[unidade]["chamada"]["INTER"].length}</td>
+        <td class="pt-3">${unidades[unidade]["chamada"]["SD"].length}</td>
+        <td class="pt-3">${unidades[unidade]["chamada"][""].length}</td>
+
+        <td class="pt-3">${
+          unidades[unidade]["chamada"]["HOSP"].length +
+          unidades[unidade]["chamada"]["FSU"].length +
+          unidades[unidade]["chamada"]["RTF"].length +
+          unidades[unidade]["chamada"]["CR"].length +
+          unidades[unidade]["chamada"]["RPR"].length +
+          unidades[unidade]["chamada"]["TR"].length +
+          unidades[unidade]["chamada"]["OMA"].length +
+          unidades[unidade]["chamada"]["SFA"].length +
+          unidades[unidade]["chamada"]["SAIFA"].length +
+          unidades[unidade]["chamada"]["SAIA"].length +
+          unidades[unidade]["chamada"]["SARJ"].length +
+          unidades[unidade]["chamada"]["SAIPCD"].length +
+          unidades[unidade]["chamada"]["AUM"].length +
+          unidades[unidade]["chamada"]["OBT"].length +
+          unidades[unidade]["chamada"]["NC"].length +
+          unidades[unidade]["chamada"]["REC"].length +
+          unidades[unidade]["chamada"]["RMD"].length
+        }</td>
+
+        <td class="pt-3">${unidades[unidade]["chamada"]["VAGASO"]}</td>
+        <td class="pt-3 ${vagaLivreClasse}">${unidades[unidade]["chamada"]["VAGASL"]}</td>
+        <td class="pt-3 ${unidades[unidade]["chamada"].fundo}">${unidades[unidade]["chamada"].DATA}</td>
+      </tr>`;
+
+      if (!consolidado[unidades[unidade]["outras"][5].trim()]) {
+        consolidado[unidades[unidade]["outras"][5].trim()] = { "UNIDADES": 0, "P": 0, "R": 0, "SA": 0, "SD": 0, "SI": 0, "OR": 0, "VAGAS OCUPADAS": 0, "VAGAS LIVRES": 0 };
+      }
+      
+      //
+      consolidado[unidades[unidade]["outras"][5]]["UNIDADES"] += 1;
+
+      consolidado[unidades[unidade]["outras"][5]]["P"] += 
+        unidades[unidade]["chamada"]["P"].length + 
+        unidades[unidade]["chamada"]["RMD"].length
+      ;
+
+      consolidado[unidades[unidade]["outras"][5]]["R"] +=
+        unidades[unidade]["chamada"]["R"].length
+      ;
+
+      consolidado[unidades[unidade]["outras"][5]]["SA"] += 
+        unidades[unidade]["chamada"]["SA"].length + 
+        unidades[unidade]["chamada"]["CIA"].length + 
+        unidades[unidade]["chamada"]["CERS"].length + 
+        unidades[unidade]["chamada"]["UATI"].length + 
+        unidades[unidade]["chamada"]["ACA"].length + 
+        unidades[unidade]["chamada"]["CEIP"].length + 
+        unidades[unidade]["chamada"]["SEMI"].length + 
+        unidades[unidade]["chamada"]["INTER"].length
+      ;
+
+      consolidado[unidades[unidade]["outras"][5]]["SD"] += 
+        unidades[unidade]["chamada"]["SD"].length
+      ;
+
+      consolidado[unidades[unidade]["outras"][5]]["SI"] += 
+        unidades[unidade]["chamada"][""].length
+      ;
+
+      consolidado[unidades[unidade]["outras"][5]]["OR"] += 
+        unidades[unidade]["chamada"]["HOSP"].length +
+        unidades[unidade]["chamada"]["FSU"].length +
+        unidades[unidade]["chamada"]["RTF"].length +
+        unidades[unidade]["chamada"]["CR"].length +
+        unidades[unidade]["chamada"]["RPR"].length +
+        unidades[unidade]["chamada"]["TR"].length +
+        unidades[unidade]["chamada"]["OMA"].length +
+        unidades[unidade]["chamada"]["SFA"].length +
+        unidades[unidade]["chamada"]["SAIFA"].length +
+        unidades[unidade]["chamada"]["SAIA"].length +
+        unidades[unidade]["chamada"]["SARJ"].length +
+        unidades[unidade]["chamada"]["SAIPCD"].length +
+        unidades[unidade]["chamada"]["AUM"].length +
+        unidades[unidade]["chamada"]["OBT"].length +
+        unidades[unidade]["chamada"]["NC"].length
+      ;
+
+      consolidado[unidades[unidade]["outras"][5]]["VAGAS OCUPADAS"] += unidades[unidade]["chamada"]["VAGASO"];
+
+      let vagasLivres = (unidades[unidade]["chamada"]["VAGASL"] < 0) ? 0 : unidades[unidade]["chamada"]["VAGASL"];
+
+      consolidado[unidades[unidade]["outras"][5]]["VAGAS LIVRES"] += vagasLivres;
+
+      document.querySelector("#tbodyListada").innerHTML += exibeUnidade;
+    });
+
+    // Consolidação
+    let exibeConsolidado = "";
+    let totalUnidades = 0, 
+      totalP = 0, 
+      totalR = 0, 
+      totalSA = 0, 
+      totalSD = 0, 
+      totalSI = 0,
+      totalOR = 0, 
+      totalVagasOcupadas = 0, 
+      totalVagasLivres = 0;
+
+    Object.keys(consolidado).forEach(grupo => {
+      if (consolidado[grupo]["UNIDADES"] > 0) {
+
+        totalUnidades += consolidado[grupo]["UNIDADES"];
+
+        totalP += consolidado[grupo]["P"];
+
+        totalR += consolidado[grupo]["R"];
+
+        totalSA += consolidado[grupo]["SA"];
+
+        totalSD += consolidado[grupo]["SD"];
+
+        totalSI += consolidado[grupo]["SI"];
+
+        totalOR += consolidado[grupo]["OR"]
+
+        totalVagasOcupadas += consolidado[grupo]["VAGAS OCUPADAS"];
+
+        totalVagasLivres += consolidado[grupo]["VAGAS LIVRES"];
+
+        exibeConsolidado += `<tr>
+        <th scope="row">${grupo}</th>
+          <td class="pt-3">${consolidado[grupo]["UNIDADES"]}</td>
+          <td class="pt-3">${consolidado[grupo]["P"]}</td>
+          <td class="pt-3">${consolidado[grupo]["R"]}</td>
+          <td class="pt-3">${consolidado[grupo]["SA"]}</td>
+          <td class="pt-3">${consolidado[grupo]["SD"]}</td>
+          <td class="pt-3">${consolidado[grupo]["SI"]}</td>
+          <td class="pt-3">${consolidado[grupo]["OR"]}</td>
+          <td class="pt-3">${consolidado[grupo]["VAGAS OCUPADAS"]}</td>
+          <td class="pt-3">${consolidado[grupo]["VAGAS LIVRES"]}</td>
+        </tr>`;
+      }
+    });
+
+    exibeConsolidado += `<tr>
+      <th scope="row">Total</th>
+      <td class="pt-3">${totalUnidades}</td>
+      <td class="pt-3">${totalP}</td>
+      <td class="pt-3">${totalR}</td>
+      <td class="pt-3">${totalSA}</td>
+      <td class="pt-3">${totalSD}</td>
+      <td class="pt-3">${totalSI}</td>
+      <td class="pt-3">${totalOR}</td>
+      <td class="pt-3">${totalVagasOcupadas}</td>
+      <td class="pt-3">${totalVagasLivres}</td>
+    </tr>`;
+
+    if (met == 1) {
+      document.querySelector("#corpoConsolidado").innerHTML = exibeConsolidado;
+    }
+
+    document.getElementsByName("detalhes").forEach(link => {
+      link.addEventListener('click', function () {
+        detalhes(this.id);
+      });
+    });
+
+    if (carregaPag) {
+      carregaPag.hide();
+    }
+
+  };
+
+  function filtra(filtro) {  
+    
+    const texto = document.getElementById("pesquisa");
+    const filtrado = {};
+    if (filtro == 0) {
+      if (texto.value.trim().length > 0) {
+        Object.keys(unidadesGlobal[1]).forEach(unidade => {
+          if (unidade.trim().toLowerCase().includes(texto.value.trim().toLowerCase())) {
+            filtrado[unidade] = unidadesGlobal[1][unidade];
+          }
+        });
+        if (document.getElementById("listaConsolidar").checked) {
+          filtro = 1;
+        }
+      } else {
+        unidadesGlobal[1] = unidadesGlobal[0];
+        preencherTabela(unidadesGlobal[0], 0);
+        return;
+      }
+    } else {
+      const regionais = Array.from(document.getElementsByName("reg")).filter(c => c.checked).map(c => c.value);
+      const grupo = Array.from(document.getElementsByName("group")).filter(c => c.checked).map(c => c.value);
+      const sexo = Array.from(document.getElementsByName("sexo")).filter(c => c.checked).map(c => c.value);
+      const espec = Array.from(document.getElementsByName("espec")).filter(c => c.checked).map(c => c.value);
+      const tec = Array.from(document.getElementsByName("tecnico")).filter(c => c.checked).map(c => c.value);
+      const vagas = document.getElementById("vagas").value;
+      if (regionais.length > 0 || grupo.length > 0 || sexo.length > 0 || espec.length > 0 || tec.length > 0 || vagas > 0) {
+        Object.keys(unidadesGlobal[0]).forEach(unidade => {
+          const regra1 = regionais.length === 0 || regionais.includes(unidadesGlobal[0][unidade]["outras"][8].toUpperCase());
+          const regra2 = grupo.length === 0 || grupo.includes(unidadesGlobal[0][unidade]["outras"][5].toUpperCase());
+          const condicoes = { '0': () => true, '1': () => unidadesGlobal[0][unidade]["chamada"]["VAGASL"] > 0, '2': () => unidadesGlobal[0][unidade]["chamada"]["VAGASL"] == 0, '3': () => unidadesGlobal[0][unidade]["chamada"]["VAGASL"] < 0 };
+          const regra3 = condicoes[vagas]();
+          const regra4 = sexo.length === 0 || sexo.includes(unidadesGlobal[0][unidade]["outras"][6].toUpperCase());
+          const regra5 = espec.length === 0 || unidadesGlobal[0][unidade]["outras"][17].split(";").some(item => espec.includes(item.trim().toUpperCase()));
+          const nomeTecnico = normalizar(unidadesGlobal[0][unidade]["outras"][15]);
+          const regra6 = tec.length === 0 || tec.map(normalizar).includes(nomeTecnico)
+        
+          if (regra1 && regra2 && regra3 && regra4 && regra5 && regra6) {
+            filtrado[unidade] = unidadesGlobal[0][unidade];
+          }
+        });
+        unidadesGlobal[1] = filtrado;
+      } else {
+        unidadesGlobal[1] = unidadesGlobal[0];
+        preencherTabela(unidadesGlobal[0], 1);
+        return;
+      }
+    }
+    preencherTabela(filtrado, filtro);
+  } 
+
+  let unidadeSelecionada = "";
+
+  function detalhes(posDados) {
+    const modalSucesso = bootstrap.Modal.getInstance(document.getElementById('modalSucesso'));
+    if (modalSucesso) { modalSucesso.hide();}
+
+    const marcPres = { 'P': 'PRESENÇA', 'SA': 'SAÍDA AUTORIZADA', 'SD': 'SAÍDA DESAUTORIZADA', 'R': 'RESERVA DE VAGA', 'FSU': 'FAMÍLIA SUBSTITUTA', 'RTF': 'RETORNO FAMILIAR', 'CR': 'CANCELAMENTO DE RESERVA', 'REC': 'RECAMBIAMENTO', 'TR': 'TRANSFERÊNCIA', 'AUM': 'AUTONOMIA/MAIORIDADE', 'RMD': 'RETORNO NO MESMO DIA', 'OMA': 'OMA', '': 'SEM INFORMAÇÃO', 'HOSP': 'HOSPITAL', 'CERS': 'CERSAMI', 'UATI': 'UATI', 'ACA': 'ACAUTELADO', 'CIA': 'CIA', 'CEIP': 'INTERNAÇÃO PROVISÓRIA', 'SEMI': 'SEMI LIBERDADE', 'INTER': 'INTERNAÇÃO', 'OBT': 'ÓBITO', 'SAIA': 'SERVIÇO ACOLHIMENTO INSTITUCIONAL DE ADULTOS', 'RPR': 'RETORNO PROTEGIDO', 'SFA':  'SERVIÇO FAMILIA ACOLHEDORA', 'SAIFA' : 'SERVIÇO ACOLHIMENTO INSTITUCIONAL DE FAMILIAS', 'SARJ' : 'SERVIÇO REPUBLICA PARA JOVENS', 'SAIPCD' : 'SERVIÇO ACOLHIMENTO INSTITUCIONAL DE PESSOAS COM DEFICIÊNCIA DEPENDENTES',
+    'NC': 'NÃO CHEGOU A UNIDADE'};
+
+    document.getElementById("tituloModal").innerText = posDados;
+
+    let estCorpoModal = "";
+
+    const dadosUnidade = unidadesGlobal[0][posDados];
+
+    unidadeSelecionada = dadosUnidade;
+
+    estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">NOME COMPLETO</label><div class="col-sm-9"><input type="text" readonly class="form-control-plaintext" value="${dadosUnidade["outras"][4]}"></div></div><hr>`;
+    estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">NOME MANTENEDORA</label><div class="col-sm-9"><input type="text" readonly class="form-control-plaintext" value="${dadosUnidade["outras"][3]}"></div></div><hr>`;
+    estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">ENDEREÇO</label><div class="col-sm-9"><input type="text" readonly class="form-control-plaintext text-uppercase" value="${dadosUnidade["outras"][12]}"></div></div><hr>`;
+    estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">CONTATO</label><div class="col-sm-9"><input type="text" readonly class="form-control-plaintext text-uppercase" value="${dadosUnidade["outras"][9]} - ${dadosUnidade["outras"][10]}"></div></div><hr>`;
+    estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">DETALHES CONTATO</label><div class="col-sm-9"><input type="text" readonly class="form-control-plaintext" value="${dadosUnidade["outras"][11]}"></div></div><hr>`;
+    const links = dadosUnidade["outras"][14];
+    estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">LINK DA CHAMADA</label><div class="col-sm-9">`;
+    if (Array.isArray(links)) {
+        links.forEach(link => { estCorpoModal += `<p><a href="https://docs.google.com/spreadsheets/d/${link}/edit?gid=0#gid=0" target="_blank">Abrir Planilha ${link}</a></p>`; });
+    }else {
+      estCorpoModal += `<p><a href="https://docs.google.com/spreadsheets/d/${links}/edit?gid=0#gid=0" target="_blank">Abrir Planilha</a></p>`;
+    }
+    estCorpoModal += `</div></div><hr>`;
+    Object.keys(dadosUnidade["chamada"]).forEach(status => {
+      const pessoas = dadosUnidade["chamada"][status];
+      if (status === "DATA"){return}
+      if (pessoas && pessoas.length > 0) {
+ 
+        estCorpoModal += `<div class="mb-3 row"><label class="col-sm-3 col-form-label fw-bold">${marcPres[status]}</label><div class="col-sm-9">`;
+        if (Array.isArray(pessoas)) {
+          pessoas.forEach(pessoa => { estCorpoModal += `<p>${pessoa}</p>`; });
+        } else {
+          estCorpoModal += `<p>${pessoas}</p>`;
+        }
+        estCorpoModal += `</div></div><hr>`;
+      }
+    });
+
+    const dataUltimaChamada = dadosUnidade["chamada"]["DATA"];
+      estCorpoModal += `<div class="mb-3 row">
+      <label class="col-sm-3 col-form-label fw-bold">DATA DA ÚLTIMA CHAMADA</label>
+      <div class="col-sm-9">
+        <input type="text" readonly class="form-control-plaintext" value="${dataUltimaChamada || "Não disponível"}">
+      </div>
+      </div><hr>`;
+      
+    document.getElementById("corpoModal").innerHTML = estCorpoModal;
+    const myModal = new bootstrap.Modal(document.getElementById('modalCasas'));
+    myModal.show();
+  } 
+ 
+  function sortTable(columnIndex, ascending) {
+    let table = document.getElementById("tbodyListada");
+    let rows = Array.from(table.rows);
+    if(rows.length === 0) return;
+    let isNumeric = !isNaN(rows[0]?.cells[columnIndex]?.innerText);
+    rows.sort((rowA, rowB) => {
+      let cellA = rowA.cells[columnIndex].innerText;
+      let cellB = rowB.cells[columnIndex].innerText;
+      if (isNumeric) {
+        return ascending ? parseInt(cellA) - parseInt(cellB) : parseInt(cellB) - parseInt(cellA);
+      } else {
+        return ascending ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
+      }
+    });
+    rows.forEach(row => table.appendChild(row));
+    updateArrows(columnIndex, ascending);
+  }
+
+  function toggleSort(columnIndex) {
+    sortOrder[columnIndex] = !sortOrder[columnIndex];
+    sortTable(columnIndex, sortOrder[columnIndex]);
+  }
+
+  function updateArrows(columnIndex, ascending) {
+    for (let i = 0; i < 12; i++) {
+      const up = document.getElementById(`arrow-${i}-up`);
+      const down = document.getElementById(`arrow-${i}-down`);
+      if (up && down) {
+        up.style.color = 'lightgray';
+        down.style.color = 'lightgray';
+      }
+    }
+    const upArrow = document.getElementById(`arrow-${columnIndex}-up`);
+    const downArrow = document.getElementById(`arrow-${columnIndex}-down`);
+    if (upArrow && downArrow) {
+      upArrow.style.color = ascending ? 'black' : 'lightgray';
+      downArrow.style.color = !ascending ? 'black' : 'lightgray';
+    }
+  }
+
+
+  function abrirModalEdicao() {
+    const modal1 = bootstrap.Modal.getInstance(document.getElementById('modalCasas'));
+    modal1.hide();
+    modalEdicaoUnidade();
+  }
+
+
+  function abrirModalPrincipal() {
+      
+    const modalEdicao = bootstrap.Modal.getInstance(document.getElementById('modalUnidade'));
+    if (modalEdicao){ modalEdicao.hide() }
+
+    if (unidadeSelecionada){
+      const casa = unidadeSelecionada["outras"][0];
+     detalhes(casa);
+    } else( alert ("Não foi possivel fechar"))
+  }
+
+  function modalEdicaoUnidade (){
+    
+    const dadosUnidade = unidadeSelecionada;
+
+
+    document.getElementById("nomeUnidade").value = dadosUnidade['outras'][0];
+
+    corpoModal = "";
+    corpoModal += `<div class="mb-3 row">
+    <label class="col-sm-3 col-form-label fw-bold"> NOME COMPLETO</label>
+    <div class="col-sm-9 pt-2 text-muted">
+    ${dadosUnidade['outras'][4]} </div>
+    </div><hr>`;
+    corpoModal += `<div class="mb-3 row">
+    <label class="col-sm-3 col-form-label fw-bold"> NOME MANTEDORA</label>
+    <div class="col-sm-9 pt-2 text-muted">
+    ${dadosUnidade['outras'][3]} </div>
+    </div><hr>`;
+    
+    document.getElementById("modalDinamico").innerHTML = corpoModal;
+
+    document.getElementById("inputEndereco").value =  dadosUnidade['outras'][12];
+    document.getElementById("inputNomeReferencia").value =  dadosUnidade['outras'][9];
+    document.getElementById("inputContato").value =  dadosUnidade['outras'][10];
+    document.getElementById("inputDetalhesContato").value =  dadosUnidade['outras'][11];
+    document.getElementById("tecnico").value =  dadosUnidade['outras'][15];
+
+    const modal2 = new bootstrap.Modal(document.getElementById('modalUnidade'));
+    modal2.show();
+  }
+
+  function salvarAlteracoes () {
+
+    const modal2 = bootstrap.Modal.getInstance(document.getElementById('modalUnidade'));
+    modal2.hide();
+
+    const modalCarregando = new bootstrap.Modal(document.getElementById('modalSalvando'));
+    modalCarregando.show();
+
+    const enderecoNovo = document.getElementById("inputEndereco").value;
+    const contatoNovo = document.getElementById("inputContato").value;
+    const referenciaNova = document.getElementById("inputNomeReferencia").value;
+    const detalhesContatoNovo = document.getElementById("inputDetalhesContato").value;
+    const nomeUnidade = document.getElementById("nomeUnidade").value;
+    const tecnicoNovo = document.getElementById("tecnico").value;
+
+
+    const dadosAtualizados = {
+      endereco : enderecoNovo,
+      contatonum : contatoNovo,
+      nomeReferencia : referenciaNova,
+      detalheContato: detalhesContatoNovo,
+      tecnico: tecnicoNovo
+    }
+
+
+    google.script.run
+      .withSuccessHandler(atualizaMatriz)
+      .withFailureHandler((error) => {
+          alert("Erro ao atualizar os dados: " + error.message);
+      }).atualizarInfoUnidade( nomeUnidade, dadosAtualizados)
+  }
+
+  let unidadeAtualizada = ""
+
+  function atualizaMatriz(validacao){
+     
+    
+    if(validacao != -1){    
+
+      unidadeAtualizada = validacao[0]
+
+      unidadesGlobal[0][validacao[0]]["outras"][12] = validacao[1]["endereco"];  
+      unidadesGlobal[0][validacao[0]]["outras"][9] = validacao[1]["nomeReferencia"];
+      unidadesGlobal[0][validacao[0]]["outras"][10] = validacao[1]["contatonum"];
+      unidadesGlobal[0][validacao[0]]["outras"][15] = validacao[1]["tecnico"];
+      unidadesGlobal[0][validacao[0]]["outras"][11] = validacao[1]["detalheContato"];
+
+      const modalCarregando = bootstrap.Modal.getInstance(document.getElementById('modalSalvando'));
+      modalCarregando.hide();
+
+      const modalSucesso = new bootstrap.Modal(document.getElementById('modalSucesso'),{
+        backdrop: 'static'
+      });
+      modalSucesso.show()
+    }
+    preencherTabela(unidadesGlobal[0], 1)
+
+    atualizarCheckBox();
+
+  }
+</script>

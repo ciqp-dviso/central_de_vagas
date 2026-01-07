@@ -1,0 +1,52 @@
+<script>
+
+ 
+  google.script.run.withSuccessHandler(gerarCheckBox).getTecnicos();
+
+  function normalizar(str) {
+    return str
+    .trim()
+    .toUpperCase()
+    .normalize("NFD")
+  }
+
+
+  function gerarCheckBox (tecnicos) {
+
+    const container = document.getElementById("checkbox-container");
+    container.innerHTML = ''; 
+    
+
+    const nomesUnicos = new Set(tecnicos);
+    const nomesParaGerarCheckboxes = Array.from(nomesUnicos);
+
+    nomesParaGerarCheckboxes.forEach((nome, index) => {
+      
+      let valorNormalizado = ""
+      valorNormalizado = normalizar(nome)
+
+      container.innerHTML += `
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="checkbox" name="tecnico" id="tecnico${index}" value="${valorNormalizado}">
+            <label class="form-check-label" for="tecnico${index}">${nome}</label>
+        </div>
+      `;
+    });
+    conectarFiltros()
+  }
+
+
+ function atualizarCheckBox (){
+    const novosTecnicos = []
+
+    Object.keys(unidadesGlobal[0]).forEach(unidade => {
+      const tecnico = unidadesGlobal[0][unidade]["outras"][15];
+
+      if (tecnico) {
+        novosTecnicos.push(tecnico);
+      }
+    });
+    gerarCheckBox(novosTecnicos);
+  }
+
+</script>
